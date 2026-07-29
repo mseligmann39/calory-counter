@@ -11,6 +11,19 @@ use Laravel\Socialite\Facades\Socialite;
 class GoogleAuthController extends Controller
 {
     /**
+     * Verifica si un email está en la lista de correos permitidos.
+     */
+    protected function isEmailAllowed(string $email): bool
+    {
+        $allowed = config('auth.allowed_emails', []);
+        if (empty($allowed)) {
+            return true;
+        }
+
+        return in_array(strtolower(trim($email)), array_map('strtolower', $allowed), true);
+    }
+
+    /**
      * Devuelve la URL de redirección a Google para clientes API.
      */
     public function redirectToGoogle(): JsonResponse
@@ -34,8 +47,16 @@ class GoogleAuthController extends Controller
             $driver = Socialite::driver('google');
             $googleUser = $driver->stateless()->user();
 
+            $email = strtolower($googleUser->getEmail());
+
+            if (!$this->isEmailAllowed($email)) {
+                return response()->json([
+                    'message' => 'Acceso restringido. El correo ' . $email . ' no está autorizado para acceder a esta aplicación.',
+                ], 403);
+            }
+
             $user = User::where('google_id', $googleUser->getId())
-                ->orWhere('email', $googleUser->getEmail())
+                ->orWhere('email', $email)
                 ->first();
 
             if ($user) {
@@ -46,7 +67,7 @@ class GoogleAuthController extends Controller
             } else {
                 $user = User::create([
                     'name' => $googleUser->getName() ?? $googleUser->getNickname() ?? 'Google User',
-                    'email' => $googleUser->getEmail(),
+                    'email' => $email,
                     'google_id' => $googleUser->getId(),
                     'avatar' => $googleUser->getAvatar(),
                     'password' => null,
